@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    image: jev-invoice-demo:latest
+    container_name: jev-invoice-demo
+    restart: unless-stopped
+    ports:
+      - "8092:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # ホストで動いている llama-server（127.0.0.1:8084）に、コンテナから接続する
+      LLAMA_VLM_BASE_URL: ${LLAMA_VLM_BASE_URL:-http://host.docker.internal:8084}
