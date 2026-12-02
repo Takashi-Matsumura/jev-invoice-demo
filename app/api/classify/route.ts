@@ -1,7 +1,14 @@
 import type { ClassifyEvent } from "@/lib/events";
 import { QUESTIONS, readAnswers } from "@/lib/invoice-questions";
 import { askJev } from "@/lib/jev";
-import { findMissedLines, locateFields, ocrImage, openPdf, type OpenedPdf } from "@/lib/ocr";
+import {
+  findMissedLines,
+  locateFields,
+  ocrImage,
+  openPdf,
+  refineFieldBoxes,
+  type OpenedPdf,
+} from "@/lib/ocr";
 import { findRegistrationNumbers } from "@/lib/registration-number";
 import { decideVerdict, MIN_OCR_CHARS, unreadableVerdict } from "@/lib/verdict";
 
@@ -95,7 +102,14 @@ export async function POST(request: Request) {
             message: `${i + 1}/${processedPages} ページ目の項目の位置を検出中（ローカル AI）`,
           });
           const locateStartedAt = performance.now();
-          const boxes = text ? await locateFields(png, text, signal) : [];
+          const found = text ? await locateFields(png, text, signal) : [];
+          if (found.length > 0) {
+            send({
+              type: "status",
+              message: `${i + 1}/${processedPages} ページ目の項目の位置を見直し中（ローカル AI）`,
+            });
+          }
+          const boxes = await refineFieldBoxes(pdf, i, found, signal);
           send({
             type: "page",
             page: i + 1,

@@ -5,7 +5,15 @@
  */
 
 import * as mupdf from "mupdf";
-import { LOCATE_PROMPT, parseFieldBoxes, type FieldBox } from "./field-boxes";
+import {
+  LOCATE_PROMPT,
+  parseFieldBoxes,
+  parseRefinedBox,
+  refinePrompt,
+  refineRegion,
+  type FieldBox,
+  type Region,
+} from "./field-boxes";
 import { isRepeatingTranscript, pickMissedLines, REVIEW_PROMPT } from "./ocr-review";
 
 const RENDER_SCALE = 2; // 約 144 DPI。OCR に足りる細かさで、画像が大きくなりすぎない
@@ -17,6 +25,12 @@ const REVIEW_TIMEOUT_MS = 90_000;
 const REVIEW_MAX_TOKENS = 1024;
 const LOCATE_TIMEOUT_MS = 90_000;
 const LOCATE_MAX_TOKENS = 2048;
+const REFINE_TIMEOUT_MS = 30_000;
+const REFINE_MAX_TOKENS = 64;
+/** 見直し用に切り出す画像の長い辺。細かく描くほど正確になるが、LLM が読む量も増える */
+const REFINE_LONG_EDGE_PX = 1024;
+/** 切り出しを描く倍率の上限（約 432 DPI）。小さな範囲を描きすぎないため */
+const REFINE_MAX_SCALE = 6;
 
 const OCR_PROMPT =
   "この画像に写っている文字を、レイアウトの上から下・左から右の順序通りに、省略せず正確に書き起こしてください。" +
@@ -33,6 +47,10 @@ export type RenderedPage = {
 export type OpenedPdf = {
   pageCount: number;
   renderPage(index: number): RenderedPage;
+  /** ページの一部だけを、長い辺が REFINE_LONG_EDGE_PX ほどになる細かさで描いた PNG（base64） */
+  renderRegion(index: number, region: Region): string;
+  /** ページの幅 ÷ 高さ */
+  aspectRatio(index: number): number;
   close(): void;
 };
 
@@ -60,6 +78,43 @@ export function openPdf(bytes: Uint8Array): OpenedPdf {
         forPreview.destroy();
 
         return { png, preview: `data:image/jpeg;base64,${jpeg}` };
+      } finally {
+        page.destroy();
+      }
+    },
+    renderRegion(index, region) {
+      const page = doc.loadPage(index);
+      try {
+        const [x0, y0, x1, y1] = page.getBounds();
+        const width = (x1 - x0) * region.width;
+        const height = (y1 - y0) * region.height;
+        const scale = Math.min(REFINE_MAX_SCALE, REFINE_LONG_EDGE_PX / Math.max(width, height));
+        const left = (x0 + (x1 - x0) * region.x) * scale;
+        const top = (y0 + (y1 - y0) * region.y) * scale;
+        const pixmap = new mupdf.Pixmap(
+          mupdf.ColorSpace.DeviceRGB,
+          [left, top, left + width * scale, top + height * scale].map(Math.round) as mupdf.Rect,
+          false,
+        );
+        try {
+          pixmap.clear(255);
+          const device = new mupdf.DrawDevice(mupdf.Matrix.scale(scale, scale), pixmap);
+          page.run(device, mupdf.Matrix.identity);
+          device.close();
+          device.destroy();
+          return Buffer.from(pixmap.asPNG()).toString("base64");
+        } finally {
+          pixmap.destroy();
+        }
+      } finally {
+        page.destroy();
+      }
+    },
+    aspectRatio(index) {
+      const page = doc.loadPage(index);
+      try {
+        const [x0, y0, x1, y1] = page.getBounds();
+        return (x1 - x0) / (y1 - y0);
       } finally {
         page.destroy();
       }
@@ -139,6 +194,46 @@ export async function locateFields(
     if (signal?.aborted) throw error;
     return [];
   }
+}
+
+/**
+ * 項目の枠を 1 つずつ置き直す。最初の答えの周りだけを細かく描き直した画像で、同じ文字の場所を尋ねる。
+ * 置き直せなかった枠（見つからない、答えが読めない、失敗した）は、最初の答えのまま残す。
+ */
+export async function refineFieldBoxes(
+  pdf: OpenedPdf,
+  index: number,
+  boxes: FieldBox[],
+  signal?: AbortSignal,
+): Promise<FieldBox[]> {
+  const aspect = pdf.aspectRatio(index);
+  const refined: FieldBox[] = [];
+  for (const box of boxes) {
+    const region = refineRegion(box);
+    try {
+      const png = pdf.renderRegion(index, region);
+      const answer = await chat(
+        [
+          {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: `data:image/png;base64,${png}` } },
+              { type: "text", text: refinePrompt(box.text) },
+            ],
+          },
+        ],
+        REFINE_MAX_TOKENS,
+        REFINE_TIMEOUT_MS,
+        signal,
+      );
+      const placed = parseRefinedBox(answer, region, aspect);
+      refined.push(placed ? { ...box, ...placed } : box);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      refined.push(box);
+    }
+  }
+  return refined;
 }
 
 /**

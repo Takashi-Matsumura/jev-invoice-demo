@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFieldBoxes } from "./field-boxes";
+import { parseFieldBoxes, parseRefinedBox, refineRegion } from "./field-boxes";
 
 const PAGE_TEXT = [
   "株式会社オーシーシー 様",
@@ -111,5 +111,48 @@ describe("parseFieldBoxes", () => {
     expect(parseFieldBoxes("見つかりませんでした", PAGE_TEXT)).toEqual([]);
     expect(parseFieldBoxes('[{"label": "issuer", "text": "NTT', PAGE_TEXT)).toEqual([]);
     expect(parseFieldBoxes("[]", PAGE_TEXT)).toEqual([]);
+  });
+});
+
+describe("refineRegion", () => {
+  it("上下は枠の高さの 2 倍、左右は幅の 6 割広げる", () => {
+    const region = refineRegion({ x: 0.4, y: 0.4, width: 0.2, height: 0.05 });
+    expect(region.x).toBeCloseTo(0.28);
+    expect(region.y).toBeCloseTo(0.3);
+    expect(region.width).toBeCloseTo(0.44);
+    expect(region.height).toBeCloseTo(0.25);
+  });
+
+  it("小さな枠でも最低限は広げ、ページの外には出さない", () => {
+    const region = refineRegion({ x: 0.01, y: 0.98, width: 0.02, height: 0.01 });
+    expect(region.x).toBe(0);
+    expect(region.y).toBeCloseTo(0.93);
+    expect(region.width).toBeCloseTo(0.09);
+    expect(region.y + region.height).toBe(1);
+  });
+});
+
+describe("parseRefinedBox", () => {
+  const region = { x: 0.5, y: 0.2, width: 0.2, height: 0.1 };
+
+  it("切り出した範囲の座標を、ページに対する割合に戻し、文字の高さの 15% の余白を足す", () => {
+    const box = parseRefinedBox('```json\n{"bbox_2d": [250, 400, 750, 600]}\n```', region, 1);
+    // 文字の範囲: x 0.55〜0.65、y 0.24〜0.26。余白: 高さ 0.02 × 15% = 0.003
+    expect(box!.x).toBeCloseTo(0.547);
+    expect(box!.y).toBeCloseTo(0.237);
+    expect(box!.width).toBeCloseTo(0.106);
+    expect(box!.height).toBeCloseTo(0.026);
+  });
+
+  it("横長のページでは、横の余白を縦と同じ長さになるように縮める", () => {
+    const box = parseRefinedBox('{"bbox_2d": [250, 400, 750, 600]}', region, 1.5);
+    expect(box!.x).toBeCloseTo(0.55 - 0.002);
+  });
+
+  it("見つからない・読めない・形がおかしい答えは null", () => {
+    expect(parseRefinedBox('{"bbox_2d": null}', region, 1)).toBeNull();
+    expect(parseRefinedBox("見つかりません", region, 1)).toBeNull();
+    expect(parseRefinedBox('{"bbox_2d": [10, 20, 30]}', region, 1)).toBeNull();
+    expect(parseRefinedBox('{"bbox_2d": [500, 500, 400, 600]}', region, 1)).toBeNull();
   });
 });

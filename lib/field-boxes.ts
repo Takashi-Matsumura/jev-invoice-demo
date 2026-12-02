@@ -7,6 +7,9 @@
  *
  * OCR テキストに無いものを捨てないのは、OCR のほうが行を読み落とすことがあるため。
  * 捨てると、正しく囲めていた項目まで消える。
+ *
+ * ページ全体を一度に見せると、文字が詰まった所では隣の行を答えたり、枠がずれたりする。
+ * そこで、最初の答えの周りだけを細かく描き直した画像で、同じ文字の場所をもう一度答えさせ、枠を置き直す（refine）。
  */
 
 import { FIELD_LABELS } from "./invoice-questions";
@@ -149,3 +152,65 @@ function hasExpectedForm(box: FieldBox): boolean {
 }
 
 const rectKey = (box: FieldBox) => [box.x, box.y, box.width, box.height].join(",");
+
+/** ページに対する割合（0〜1）で表した範囲 */
+export type Region = { x: number; y: number; width: number; height: number };
+
+/**
+ * 見直しで切り出す範囲。最初の答えが隣の行や隣の欄を指していても入るように、
+ * 上下は枠の高さの 2 倍（最低でもページの 5%）、左右は枠の幅の 6 割（最低でもページの 6%）広げる。
+ */
+export function refineRegion(box: Region): Region {
+  const marginX = Math.max(box.width * 0.6, 0.06);
+  const marginY = Math.max(box.height * 2, 0.05);
+  const x1 = Math.max(0, box.x - marginX);
+  const y1 = Math.max(0, box.y - marginY);
+  const x2 = Math.min(1, box.x + box.width + marginX);
+  const y2 = Math.min(1, box.y + box.height + marginY);
+  return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+}
+
+/**
+ * 切り出した画像で、文字の場所を尋ねる。
+ * 日本語の質問文より英語のほうが、ラベルや罫線を含めずに文字だけを囲む答えが返った。
+ */
+export const refinePrompt = (text: string) =>
+  `Locate the text ${JSON.stringify(text)} in this image. ` +
+  "The box must tightly enclose only those characters, excluding any label, table borders, or blank space. " +
+  'Output JSON only: {"bbox_2d": [x1, y1, x2, y2]}. If it is not present, output {"bbox_2d": null}.';
+
+/** 置き直した枠に足す余白（文字の高さに対する割合）。答えの枠は文字の端を少し欠くことがある */
+const REFINE_PADDING = 0.15;
+
+/**
+ * 見直しの答えを読み、ページに対する割合の枠に戻す。読めない答えや、見つからなかったときは null。
+ * region は切り出した範囲、pageAspect はページの幅 ÷ 高さ（余白を縦横同じ長さにするため）。
+ */
+export function parseRefinedBox(answer: string, region: Region, pageAspect: number): Region | null {
+  const start = answer.indexOf("{");
+  const end = answer.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(answer.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  const bbox = (parsed as { bbox_2d?: unknown } | null)?.bbox_2d;
+  if (!Array.isArray(bbox) || bbox.length !== 4) return null;
+  if (!bbox.every((n): n is number => typeof n === "number" && Number.isFinite(n))) return null;
+
+  const [u1, v1, u2, v2] = bbox.map((n) => Math.min(Math.max(n, 0), COORD_MAX) / COORD_MAX);
+  if (u2 <= u1 || v2 <= v1) return null;
+
+  const y1 = region.y + v1 * region.height;
+  const y2 = region.y + v2 * region.height;
+  const padY = (y2 - y1) * REFINE_PADDING;
+  const padX = padY / pageAspect;
+  const x1 = Math.max(0, region.x + u1 * region.width - padX);
+  const x2 = Math.min(1, region.x + u2 * region.width + padX);
+  const top = Math.max(0, y1 - padY);
+  const bottom = Math.min(1, y2 + padY);
+  return { x: x1, y: top, width: x2 - x1, height: bottom - top };
+}
