@@ -38,6 +38,7 @@ export function PageViewer({
   const areaRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [dragging, setDragging] = useState(false);
+  const [showBoxes, setShowBoxes] = useState(true);
   /** 倍率を変えた直後に、注目していた点が動かないようにスクロール位置を直すための控え */
   const pendingScroll = useRef<{ ratio: number; anchor: Point } | null>(null);
   const dragStart = useRef<{ pointer: Point; scroll: Point } | null>(null);
@@ -82,6 +83,28 @@ export function PageViewer({
     area.addEventListener("wheel", onWheel, { passive: false });
     return () => area.removeEventListener("wheel", onWheel);
   });
+
+  // スペースキーで、枠の表示・非表示を切り替える。
+  // ボタンにフォーカスがあるとスペースでそのボタンが押されるので、keyup も止める
+  useEffect(() => {
+    const isTyping = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== " " || isTyping(event.target)) return;
+      event.preventDefault();
+      if (!event.repeat) setShowBoxes((shown) => !shown);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === " " && !isTyping(event.target)) event.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, []);
 
   const showPage = (next: number) => {
     onIndexChange(next);
@@ -157,6 +180,18 @@ export function PageViewer({
           </button>
         </div>
 
+        <button
+          type="button"
+          onClick={() => setShowBoxes((shown) => !shown)}
+          aria-pressed={showBoxes}
+          className={buttonClass}
+        >
+          {showBoxes ? "枠を隠す" : "枠を表示"}
+          <kbd className="ml-1.5 rounded border border-zinc-300 px-1 text-[10px] text-zinc-500 dark:border-zinc-600 dark:text-zinc-400">
+            Space
+          </kbd>
+        </button>
+
         <BoxLegend page={page} />
       </div>
 
@@ -189,12 +224,12 @@ export function PageViewer({
         className={`min-h-0 flex-1 overflow-auto bg-zinc-100 p-3 dark:bg-zinc-950 ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
       >
         <div className="mx-auto" style={{ width: `${zoom * 100}%` }}>
-          <BoxedImage page={page} />
+          <BoxedImage page={page} labeled showBoxes={showBoxes} />
         </div>
       </div>
 
       <p className="border-t border-zinc-200 px-5 py-1.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-        ドラッグで移動、Ctrl / ⌘ ＋ホイール（トラックパッドはピンチ）で拡大・縮小できます。
+        ドラッグで移動、Ctrl / ⌘ ＋ホイール（トラックパッドはピンチ）で拡大・縮小、スペースキーで枠の表示・非表示を切り替えられます。
       </p>
     </div>
   );
