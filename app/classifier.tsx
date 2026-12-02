@@ -35,6 +35,17 @@ async function readNdjson(
   }
 }
 
+/**
+ * 投入した PDF に振る、この画面の中だけで一意な ID。
+ * crypto.randomUUID は HTTPS か localhost でしか使えず、LAN の IP アドレスで http のまま開くと
+ * ドロップした時点で例外になるので使わない。
+ */
+let nextItemId = 0;
+function newItemId() {
+  nextItemId += 1;
+  return `item-${nextItemId}`;
+}
+
 function isPdf(file: File) {
   return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
 }
@@ -132,7 +143,7 @@ export function Classifier() {
   function addFiles(files: FileList | null) {
     const pdfs = [...(files ?? [])].filter(isPdf);
     if (pdfs.length === 0) return;
-    const added = pdfs.map((file) => ({ id: crypto.randomUUID(), file, doneTexts: [] }));
+    const added = pdfs.map((file) => ({ id: newItemId(), file, doneTexts: [] }));
     queue.current.push(...added);
     batch.current += 1;
     dispatch({
