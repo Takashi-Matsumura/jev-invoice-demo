@@ -8,7 +8,15 @@ import {
   YES_THRESHOLD,
 } from "@/lib/invoice-questions";
 import { CATEGORY_LABELS } from "@/lib/verdict";
-import { CATEGORY_STYLES, formatMs, STEPS, timingsOf, type Item } from "./items";
+import {
+  CATEGORY_STYLES,
+  fieldValueOf,
+  formatMs,
+  STEPS,
+  timingsOf,
+  type FieldValue,
+  type Item,
+} from "./items";
 
 export function ItemCard({ item, onOpenDetail }: { item: Item; onOpenDetail: () => void }) {
   const { verdict } = item;
@@ -129,7 +137,13 @@ function Metrics({ item }: { item: Item }) {
   const isInvoice = answers.docType === "invoice";
   const numbers = item.registrationNumbers ?? [];
 
-  const cells = [
+  const cells: {
+    label: string;
+    value: number;
+    note?: string;
+    found?: FieldValue;
+    ok: boolean;
+  }[] = [
     {
       label: "書類の種類",
       value: answers.docTypeConfidence,
@@ -138,16 +152,19 @@ function Metrics({ item }: { item: Item }) {
     },
     {
       label: "請求金額",
+      found: fieldValueOf(item, "total_amount"),
       value: answers.fields.has_total_amount,
       ok: !isInvoice || answers.fields.has_total_amount >= YES_THRESHOLD,
     },
     {
       label: "発行元",
+      found: fieldValueOf(item, "issuer"),
       value: answers.fields.has_issuer,
       ok: !isInvoice || answers.fields.has_issuer >= YES_THRESHOLD,
     },
     {
       label: "発行日・年月",
+      found: fieldValueOf(item, "billing_date"),
       value: answers.fields.has_billing_date,
       ok: !isInvoice || answers.fields.has_billing_date >= YES_THRESHOLD,
     },
@@ -180,12 +197,36 @@ function Metrics({ item }: { item: Item }) {
             {Math.round(cell.value * 100)}
             <span className="text-sm font-normal">%</span>
           </dd>
-          <dd className="h-4 truncate text-[11px] opacity-70" title={cell.note}>
-            {cell.note}
-          </dd>
+          {cell.found ? (
+            <FoundText value={cell.found} />
+          ) : (
+            <dd className="h-4 truncate text-[11px] opacity-70" title={cell.note}>
+              {cell.note}
+            </dd>
+          )}
         </div>
       ))}
     </dl>
+  );
+}
+
+/**
+ * 項目の位置検出で読み取った文字。仕分けの判定には使っていない参考の値。
+ * 文字起こしで裏が取れていないものは、詳細の破線の枠に合わせて破線の下線を引く。
+ */
+function FoundText({ value }: { value: FieldValue }) {
+  const title = value.inOcrText
+    ? value.text
+    : `${value.text}（文字起こしに無い文字。OCR の読み落としか、AI の読み違いの可能性があります）`;
+  return (
+    <dd
+      className={`h-4 truncate text-[11px] opacity-70 ${
+        value.inOcrText ? "" : "underline decoration-dashed underline-offset-2"
+      }`}
+      title={title}
+    >
+      {value.text}
+    </dd>
   );
 }
 

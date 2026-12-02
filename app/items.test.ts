@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { estimateProgress, reducer, type Item } from "./items";
+import type { FieldBox } from "@/lib/field-boxes";
+import { estimateProgress, fieldValueOf, reducer, type Item } from "./items";
 
 const page = (ocrMs: number) => ({
   page: 1,
@@ -90,5 +91,36 @@ describe("reducer の一時停止", () => {
       },
     });
     expect(items[0]).toMatchObject({ phase: "done", elapsedMs: 8_000 });
+  });
+});
+
+describe("fieldValueOf", () => {
+  const box = (field: FieldBox["field"], text: string, inOcrText: boolean): FieldBox => ({
+    field,
+    text,
+    inOcrText,
+    x: 0,
+    y: 0,
+    width: 0.1,
+    height: 0.1,
+  });
+  const withBoxes = (...pages: FieldBox[][]) =>
+    item({ pages: pages.map((boxes, i) => ({ ...page(0), page: i + 1, boxes })) });
+
+  it("項目の枠が無ければ何も返さない", () => {
+    expect(fieldValueOf(withBoxes([box("issuer", "株式会社テスト", true)]), "total_amount")).toBeUndefined();
+  });
+
+  it("OCR テキストで裏が取れた文字を、後のページにあっても優先する", () => {
+    const target = withBoxes(
+      [box("total_amount", "¥11O,000", false)],
+      [box("total_amount", "¥110,000", true)],
+    );
+    expect(fieldValueOf(target, "total_amount")).toEqual({ text: "¥110,000", inOcrText: true });
+  });
+
+  it("裏が取れたものが無ければ、最初の文字を裏が取れていない印付きで返す", () => {
+    const target = withBoxes([box("billing_date", "2026年12月", false)], [box("billing_date", "12月分", false)]);
+    expect(fieldValueOf(target, "billing_date")).toEqual({ text: "2026年12月", inOcrText: false });
   });
 });
