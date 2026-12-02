@@ -104,6 +104,29 @@ http://localhost:3000 を開き、PDF をドロップします。
 | `LLAMA_VLM_BASE_URL` | `http://localhost:8084` | OCR に使う llama-server |
 | `LLAMA_VLM_MODEL` | `default` | llama-server に渡すモデル名 |
 
+## Docker での起動
+
+常時動かしておく場合は、Docker コンテナとして起動できます。llama-server はコンテナに入れず、ホストで動かしておきます。
+
+```bash
+cp .env.local.example .env.local   # 「起動」で作っていれば不要。TYPESAFE_API_KEY を記入する
+docker compose up -d --build # docker-compose しか無い環境では docker-compose up -d --build
+```
+
+http://localhost:8092 を開きます。
+
+- 環境変数は `npm run dev` と同じ `.env.local` から読み込みます（`.env` もあれば読み、`.env.local` の値を優先します）。どちらのファイルもイメージには入りません
+- `LLAMA_VLM_BASE_URL` は、コンテナからホストに接続するための `http://host.docker.internal:8084` になります。`.env.local` に書いた `http://localhost:8084` は使われません。別の値にしたい場合は `.env` に書いてください（`.env` の値は `compose.yaml` の既定値より優先されます）
+- ポート 8092 は LAN にも公開されます。この PC だけで使う場合は、`compose.yaml` の `ports` を `"127.0.0.1:8092:3000"` にしてください
+- 再起動しても自動で立ち上がります（`restart: unless-stopped`）
+
+| 操作 | コマンド |
+|---|---|
+| コードを変えたあとに作り直す | `docker compose up -d --build` |
+| `.env.local` を変えたあとに反映する | `docker compose up -d` |
+| ログを見る | `docker compose logs -f` |
+| 止める | `docker compose down` |
+
 ## 検証
 
 ```bash

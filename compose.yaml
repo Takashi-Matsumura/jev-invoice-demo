@@ -6,9 +6,13 @@ services:
     restart: unless-stopped
     ports:
       - "8092:3000"
+    # npm run dev と同じく、.env より .env.local の値を優先する
     env_file:
       - path: .env
         required: false
+      - path: .env.local
+        required: false
     environment:
-      # ホストで動いている llama-server（127.0.0.1:8084）に、コンテナから接続する
+      # ホストで動いている llama-server（127.0.0.1:8084）に、コンテナから接続する。
+      # ここで指定した値は env_file より優先されるので、.env.local の localhost は使われない
       LLAMA_VLM_BASE_URL: ${LLAMA_VLM_BASE_URL:-http://host.docker.internal:8084}
