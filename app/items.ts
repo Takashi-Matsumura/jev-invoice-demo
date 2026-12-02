@@ -1,7 +1,7 @@
 /** 画面が持つ PDF ごとの状態と、表示用の小さなヘルパー。 */
 
 import type { ClassifyEvent } from "@/lib/events";
-import type { FieldBox } from "@/lib/field-boxes";
+import type { BoxField, FieldBox } from "@/lib/field-boxes";
 import type { JevExchange } from "@/lib/jev";
 import type { RegistrationNumber } from "@/lib/registration-number";
 import type { Category, Verdict } from "@/lib/verdict";
@@ -205,3 +205,16 @@ export const CATEGORY_STYLES: Record<Category, string> = {
   not_invoice: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
   unreadable: "bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200",
 };
+
+export type FieldValue = Pick<FieldBox, "text" | "inOcrText">;
+
+/**
+ * カードに出す、項目の中身の文字。項目の位置検出で LLM が答えた文字を使う。
+ * 同じ項目が複数あれば、OCR テキストで裏が取れたものを優先し、その中では前のページのものを出す。
+ * 仕分けの判定には使っていない値なので、裏が取れていないかどうかも一緒に返す。
+ */
+export function fieldValueOf(item: Item, field: BoxField): FieldValue | undefined {
+  const boxes = item.pages.flatMap((page) => page.boxes).filter((box) => box.field === field);
+  const box = boxes.find((b) => b.inOcrText) ?? boxes[0];
+  return box && { text: box.text, inOcrText: box.inOcrText };
+}
