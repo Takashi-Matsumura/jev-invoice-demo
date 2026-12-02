@@ -16,3 +16,7 @@ services:
       # ホストで動いている llama-server（127.0.0.1:8084）に、コンテナから接続する。
       # ここで指定した値は env_file より優先されるので、.env.local の localhost は使われない
       LLAMA_VLM_BASE_URL: ${LLAMA_VLM_BASE_URL:-http://host.docker.internal:8084}
+      # Node の fetch に HTTP(S)_PROXY を使わせる（jev API への接続用）。
+      # プロキシの値そのものは ~/.docker/config.json の proxies からコンテナに渡る。
+      # プロキシが無い環境では何もしない
+      NODE_USE_ENV_PROXY: "1"

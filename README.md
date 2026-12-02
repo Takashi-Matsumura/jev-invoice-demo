@@ -119,6 +119,7 @@ http://localhost:8092 を開きます。
 - `LLAMA_VLM_BASE_URL` は、コンテナからホストに接続するための `http://host.docker.internal:8084` になります。`.env.local` に書いた `http://localhost:8084` は使われません。別の値にしたい場合は `.env` に書いてください（`.env` の値は `compose.yaml` の既定値より優先されます）
 - ポート 8092 は LAN にも公開されます。この PC だけで使う場合は、`compose.yaml` の `ports` を `"127.0.0.1:8092:3000"` にしてください
 - 再起動しても自動で立ち上がります（`restart: unless-stopped`）
+- プロキシ経由でないと外に出られないネットワークでは、`~/.docker/config.json` の `proxies` に設定したプロキシが `HTTP(S)_PROXY` としてコンテナに渡ります。Node の `fetch` は既定ではこれを使わないので、`compose.yaml` で `NODE_USE_ENV_PROXY=1` を指定しています。`NO_PROXY` に `host.docker.internal` を入れておかないと、llama-server への接続までプロキシに向かいます
 
 | 操作 | コマンド |
 |---|---|
